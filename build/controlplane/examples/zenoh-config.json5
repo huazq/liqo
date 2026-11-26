@@ -1,0 +1,20 @@
+{
+  mode: "client",
+  connect: {
+    endpoints: ["tls/ZENOH_ROUTER_HOST:7447"],
+  },
+  scouting: {
+    multicast: { enabled: false },
+  },
+  transport: {
+    link: {
+      tls: {
+        enable_mtls: true,
+        root_ca_certificate: "/etc/zenoh/ca.pem",
+        connect_certificate: "/etc/zenoh/cert.pem",
+        connect_private_key: "/etc/zenoh/key.pem",
+        verify_name_on_connect: true,
+      },
+    },
+  },
+}

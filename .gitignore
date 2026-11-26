@@ -53,3 +53,6 @@ docs/_build
 
 # claude
 .claude
+
+# Generated offline installation bundles
+/dist/

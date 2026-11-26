@@ -1,0 +1,8 @@
+# Replace REMOTE_CLUSTER_ID with the other cluster's current Liqo Cluster ID.
+apiVersion: core.liqo.io/v1beta1
+kind: RemoteAPIAccess
+metadata:
+  name: remote-peer
+  namespace: liqo
+spec:
+  remoteClusterID: REMOTE_CLUSTER_ID

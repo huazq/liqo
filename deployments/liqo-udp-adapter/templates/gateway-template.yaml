@@ -1,0 +1,8 @@
+{{- $gateway := required "Run scripts/manage.py prepare and pass the generated values file" .Values.gatewayTemplate -}}
+{{- if not (has $gateway.kind (list "WgGatewayClientTemplate" "WgGatewayServerTemplate")) -}}
+{{- fail "gatewayTemplate.kind must be a WireGuard gateway template" -}}
+{{- end -}}
+{{- if ne (int $gateway.spec.template.spec.deployment.spec.replicas) 1 -}}
+{{- fail "UDP adapter supports exactly one replica per gateway" -}}
+{{- end -}}
+{{ toYaml $gateway }}

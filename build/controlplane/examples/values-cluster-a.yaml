@@ -1,0 +1,11 @@
+# Replace all environment-specific values before installation.
+apiServer:
+  address: 192.0.2.11
+ipam:
+  podCIDRs: [10.42.0.0/16]
+  serviceCIDR: 10.43.0.0/16
+  reservedSubnets: [192.0.2.0/24]
+discovery:
+  config:
+    clusterLabels:
+      topology.kubernetes.io/region: cluster-a

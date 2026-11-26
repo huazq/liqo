@@ -1,0 +1,416 @@
+{
+  "gatewayTemplate": {
+    "apiVersion": "networking.liqo.io/v1beta1",
+    "kind": "WgGatewayServerTemplate",
+    "metadata": {
+      "name": "udp-pair-example-server",
+      "namespace": "liqo",
+      "annotations": {
+        "udp-adapter.liqo.io/service-key": "liqo-wg-pair-example",
+        "udp-adapter.liqo.io/role": "server"
+      }
+    },
+    "spec": {
+      "objectKind": {
+        "apiVersion": "networking.liqo.io/v1beta1",
+        "kind": "WgGatewayServer"
+      },
+      "template": {
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/component": "networking",
+            "app.kubernetes.io/instance": "liqo-{{ .Name }}",
+            "app.kubernetes.io/managed-by": "Helm",
+            "app.kubernetes.io/name": "{{ .Name }}",
+            "app.kubernetes.io/part-of": "liqo",
+            "app.kubernetes.io/version": "zenoh-7f326d88",
+            "helm.sh/chart": "liqo-zenoh-controlplane-zenoh-7f326d88",
+            "networking.liqo.io/active": "true",
+            "networking.liqo.io/component": "gateway",
+            "networking.liqo.io/gateway-name": "{{ .Name }}",
+            "networking.liqo.io/gateway-namespace": "{{ .Namespace }}"
+          },
+          "name": "{{ .Name }}",
+          "namespace": "{{ .Namespace }}"
+        },
+        "spec": {
+          "deployment": {
+            "metadata": {
+              "labels": {
+                "app.kubernetes.io/component": "networking",
+                "app.kubernetes.io/instance": "liqo-{{ .Name }}",
+                "app.kubernetes.io/managed-by": "Helm",
+                "app.kubernetes.io/name": "{{ .Name }}",
+                "app.kubernetes.io/part-of": "liqo",
+                "app.kubernetes.io/version": "zenoh-7f326d88",
+                "helm.sh/chart": "liqo-zenoh-controlplane-zenoh-7f326d88",
+                "networking.liqo.io/active": "true",
+                "networking.liqo.io/component": "gateway",
+                "networking.liqo.io/gateway-name": "{{ .Name }}",
+                "networking.liqo.io/gateway-namespace": "{{ .Namespace }}"
+              },
+              "name": "{{ .Name }}",
+              "namespace": "{{ .Namespace }}"
+            },
+            "spec": {
+              "replicas": 1,
+              "selector": {
+                "matchLabels": {
+                  "app.kubernetes.io/component": "networking",
+                  "app.kubernetes.io/instance": "liqo-{{ .Name }}",
+                  "app.kubernetes.io/managed-by": "Helm",
+                  "app.kubernetes.io/name": "{{ .Name }}",
+                  "app.kubernetes.io/part-of": "liqo",
+                  "networking.liqo.io/component": "gateway",
+                  "networking.liqo.io/gateway-name": "{{ .Name }}",
+                  "networking.liqo.io/gateway-namespace": "{{ .Namespace }}"
+                }
+              },
+              "strategy": {
+                "type": "Recreate"
+              },
+              "template": {
+                "metadata": {
+                  "labels": {
+                    "app.kubernetes.io/component": "networking",
+                    "app.kubernetes.io/instance": "liqo-{{ .Name }}",
+                    "app.kubernetes.io/managed-by": "Helm",
+                    "app.kubernetes.io/name": "{{ .Name }}",
+                    "app.kubernetes.io/part-of": "liqo",
+                    "app.kubernetes.io/version": "zenoh-7f326d88",
+                    "helm.sh/chart": "liqo-zenoh-controlplane-zenoh-7f326d88",
+                    "networking.liqo.io/active": "true",
+                    "networking.liqo.io/component": "gateway",
+                    "networking.liqo.io/gateway-name": "{{ .Name }}",
+                    "networking.liqo.io/gateway-namespace": "{{ .Namespace }}"
+                  },
+                  "name": "{{ .Name }}",
+                  "namespace": "{{ .Namespace }}"
+                },
+                "spec": {
+                  "containers": [
+                    {
+                      "args": [
+                        "--name={{ .Name }}",
+                        "--namespace={{ .Namespace }}",
+                        "--remote-cluster-id={{ .ClusterID }}",
+                        "--node-name=$(NODE_NAME)",
+                        "--pod-name=$(POD_NAME)",
+                        "--gateway-uid={{ .GatewayUID }}",
+                        "--mode=server",
+                        "--container-name=gateway",
+                        "--concurrent-containers-names=wireguard,geneve",
+                        "--global-labels=liqo.io/managed=true",
+                        "--health-probe-bind-address=:8083",
+                        "--leader-election=false",
+                        "--enable-nft-monitor=true",
+                        "--enable-route-monitor=true"
+                      ],
+                      "env": [
+                        {
+                          "name": "NODE_NAME",
+                          "valueFrom": {
+                            "fieldRef": {
+                              "fieldPath": "spec.nodeName"
+                            }
+                          }
+                        },
+                        {
+                          "name": "POD_NAME",
+                          "valueFrom": {
+                            "fieldRef": {
+                              "fieldPath": "metadata.name"
+                            }
+                          }
+                        }
+                      ],
+                      "image": "docker.io/liqo-zenoh-bundle/gateway:zenoh-7f326d88",
+                      "imagePullPolicy": "IfNotPresent",
+                      "name": "gateway",
+                      "ports": [
+                        {
+                          "containerPort": 8083,
+                          "name": "healthz"
+                        }
+                      ],
+                      "resources": {
+                        "limits": {},
+                        "requests": {}
+                      },
+                      "securityContext": {
+                        "capabilities": {
+                          "add": [
+                            "NET_ADMIN",
+                            "NET_RAW"
+                          ]
+                        },
+                        "privileged": true
+                      },
+                      "volumeMounts": [
+                        {
+                          "mountPath": "/ipc",
+                          "name": "ipc"
+                        }
+                      ]
+                    },
+                    {
+                      "args": [
+                        "--name={{ .Name }}",
+                        "--namespace={{ .Namespace }}",
+                        "--remote-cluster-id={{ .ClusterID }}",
+                        "--gateway-uid={{ .GatewayUID }}",
+                        "--mode=server",
+                        "--container-name=wireguard",
+                        "--mtu={{ .Spec.MTU }}",
+                        "--listen-port={{ .Spec.Endpoint.Port }}",
+                        "--health-probe-bind-address=:8085",
+                        "--leader-election=false",
+                        "--implementation=kernel",
+                        "--preserve-client-endpoint=true"
+                      ],
+                      "image": "docker.io/liqo-zenoh-bundle/wireguard:zenoh-7f326d88",
+                      "imagePullPolicy": "IfNotPresent",
+                      "name": "wireguard",
+                      "ports": [
+                        {
+                          "containerPort": 8085,
+                          "name": "healthz"
+                        }
+                      ],
+                      "resources": {
+                        "limits": {},
+                        "requests": {}
+                      },
+                      "securityContext": {
+                        "capabilities": {
+                          "add": [
+                            "NET_ADMIN",
+                            "NET_RAW"
+                          ]
+                        }
+                      },
+                      "volumeMounts": [
+                        {
+                          "mountPath": "/ipc",
+                          "name": "ipc"
+                        },
+                        {
+                          "mountPath": "/etc/wireguard/keys",
+                          "name": "wireguard-config"
+                        }
+                      ]
+                    },
+                    {
+                      "args": [
+                        "--name={{ .Name }}",
+                        "--namespace={{ .Namespace }}",
+                        "--remote-cluster-id={{ .ClusterID }}",
+                        "--node-name=$(NODE_NAME)",
+                        "--pod-name=$(POD_NAME)",
+                        "--gateway-uid={{ .GatewayUID }}",
+                        "--mode=server",
+                        "--container-name=geneve",
+                        "--geneve-port=6091",
+                        "--health-probe-bind-address=:8087",
+                        "--leader-election=false"
+                      ],
+                      "env": [
+                        {
+                          "name": "NODE_NAME",
+                          "valueFrom": {
+                            "fieldRef": {
+                              "fieldPath": "spec.nodeName"
+                            }
+                          }
+                        },
+                        {
+                          "name": "POD_NAME",
+                          "valueFrom": {
+                            "fieldRef": {
+                              "fieldPath": "metadata.name"
+                            }
+                          }
+                        }
+                      ],
+                      "image": "docker.io/liqo-zenoh-bundle/geneve:zenoh-7f326d88",
+                      "imagePullPolicy": "IfNotPresent",
+                      "name": "geneve",
+                      "ports": [
+                        {
+                          "containerPort": 8087,
+                          "name": "healthz"
+                        }
+                      ],
+                      "resources": {
+                        "limits": {},
+                        "requests": {}
+                      },
+                      "securityContext": {
+                        "capabilities": {
+                          "add": [
+                            "NET_ADMIN",
+                            "NET_RAW"
+                          ]
+                        }
+                      },
+                      "volumeMounts": [
+                        {
+                          "mountPath": "/ipc",
+                          "name": "ipc"
+                        }
+                      ]
+                    },
+                    {
+                      "name": "udp-adapter",
+                      "image": "docker.io/liqo-zenoh-bundle/udp-adapter:udp-7f326d88-r1",
+                      "imagePullPolicy": "IfNotPresent",
+                      "args": [
+                        "--mode=listen",
+                        "--udp-listen=127.0.0.1:55002",
+                        "--udp-target=127.0.0.1:{{ .Spec.Endpoint.Port }}",
+                        "--tcp-address=127.0.0.1:55002"
+                      ],
+                      "securityContext": {
+                        "allowPrivilegeEscalation": false,
+                        "readOnlyRootFilesystem": true,
+                        "runAsNonRoot": true,
+                        "capabilities": {
+                          "drop": [
+                            "ALL"
+                          ]
+                        },
+                        "runAsUser": 65532
+                      },
+                      "resources": {
+                        "requests": {
+                          "cpu": "50m",
+                          "memory": "32Mi"
+                        }
+                      }
+                    },
+                    {
+                      "name": "zenoh-bridge",
+                      "image": "docker.io/liqo-zenoh-bundle/zenoh-bridge-tcp:zenoh-7f326d88",
+                      "imagePullPolicy": "IfNotPresent",
+                      "args": [
+                        "--backend",
+                        "liqo-wg-pair-example/127.0.0.1:55002",
+                        "--zenoh-config",
+                        "/etc/zenoh/config.json5",
+                        "--reliability",
+                        "stream",
+                        "--metrics-addr",
+                        "0.0.0.0:9100"
+                      ],
+                      "securityContext": {
+                        "allowPrivilegeEscalation": false,
+                        "readOnlyRootFilesystem": true,
+                        "runAsNonRoot": true,
+                        "capabilities": {
+                          "drop": [
+                            "ALL"
+                          ]
+                        },
+                        "runAsUser": 1000,
+                        "runAsGroup": 1000
+                      },
+                      "volumeMounts": [
+                        {
+                          "name": "zenoh-config",
+                          "mountPath": "/etc/zenoh",
+                          "readOnly": true
+                        }
+                      ],
+                      "readinessProbe": {
+                        "httpGet": {
+                          "path": "/readyz",
+                          "port": 9100
+                        },
+                        "periodSeconds": 2
+                      },
+                      "resources": {
+                        "requests": {
+                          "cpu": "50m",
+                          "memory": "64Mi"
+                        }
+                      }
+                    }
+                  ],
+                  "serviceAccount": "{{ .Name }}",
+                  "serviceAccountName": "{{ .Name }}",
+                  "volumes": [
+                    {
+                      "name": "wireguard-config",
+                      "secret": {
+                        "secretName": "{{ .SecretName }}"
+                      }
+                    },
+                    {
+                      "emptyDir": {},
+                      "name": "ipc"
+                    },
+                    {
+                      "name": "zenoh-config",
+                      "secret": {
+                        "secretName": "zenoh-config",
+                        "defaultMode": 288
+                      }
+                    }
+                  ],
+                  "securityContext": {
+                    "fsGroup": 1000
+                  }
+                }
+              }
+            }
+          },
+          "secretRef": {
+            "name": "{{ .Spec.SecretRef.Name }}"
+          },
+          "service": {
+            "metadata": {
+              "labels": {
+                "app.kubernetes.io/component": "networking",
+                "app.kubernetes.io/instance": "liqo-{{ .Name }}",
+                "app.kubernetes.io/managed-by": "Helm",
+                "app.kubernetes.io/name": "{{ .Name }}",
+                "app.kubernetes.io/part-of": "liqo",
+                "app.kubernetes.io/version": "zenoh-7f326d88",
+                "helm.sh/chart": "liqo-zenoh-controlplane-zenoh-7f326d88",
+                "networking.liqo.io/active": "true",
+                "networking.liqo.io/component": "gateway",
+                "networking.liqo.io/gateway-name": "{{ .Name }}",
+                "networking.liqo.io/gateway-namespace": "{{ .Namespace }}"
+              },
+              "name": "{{ .Name }}",
+              "namespace": "{{ .Namespace }}"
+            },
+            "spec": {
+              "?loadBalancerIP": "{{ .Spec.Endpoint.LoadBalancerIP }}",
+              "ports": [
+                {
+                  "?nodePort": "{{ .Spec.Endpoint.NodePort }}",
+                  "port": "{{ .Spec.Endpoint.Port }}",
+                  "protocol": "UDP",
+                  "targetPort": "{{ .Spec.Endpoint.Port }}"
+                }
+              ],
+              "selector": {
+                "app.kubernetes.io/component": "networking",
+                "app.kubernetes.io/instance": "liqo-{{ .Name }}",
+                "app.kubernetes.io/managed-by": "Helm",
+                "app.kubernetes.io/name": "{{ .Name }}",
+                "app.kubernetes.io/part-of": "liqo",
+                "networking.liqo.io/active": "true",
+                "networking.liqo.io/component": "gateway",
+                "networking.liqo.io/gateway-name": "{{ .Name }}",
+                "networking.liqo.io/gateway-namespace": "{{ .Namespace }}"
+              },
+              "type": "{{ .Spec.Endpoint.ServiceType }}"
+            }
+          }
+        }
+      }
+    }
+  }
+}

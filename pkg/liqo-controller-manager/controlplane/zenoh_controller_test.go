@@ -51,8 +51,10 @@ func TestReconcileCreatesAndAnnotatesZenohAccessPath(t *testing.T) {
 	}}}
 	kubernetesService := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: kubernetesServiceName, Namespace: kubernetesServiceNS},
 		Spec: corev1.ServiceSpec{ClusterIP: "10.43.0.1"}}
+	config := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "zenoh-config", Namespace: "liqo"},
+		Data: map[string][]byte{"config.json5": []byte("{}")}}
 	cl := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&liqov1beta1.RemoteAPIAccess{}).
-		WithObjects(access, identitySecret, kubernetesService).Build()
+		WithObjects(access, identitySecret, kubernetesService, config).Build()
 	reconciler := &ZenohRemoteAPIAccessReconciler{Client: cl, Scheme: scheme, LiqoNamespace: "liqo", LocalClusterID: "local-a", BridgeImage: "example/zbt:test", ConfigSecretName: "zenoh-config", ConfigSecretKey: "config.json5"}
 
 	if _, err := reconciler.Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Name: access.Name, Namespace: access.Namespace}}); err != nil {
@@ -94,5 +96,55 @@ func TestReconcileCreatesAndAnnotatesZenohAccessPath(t *testing.T) {
 	wantAddress := listenerNamePrefix + "remote-a.liqo.svc:8443"
 	if got := secret.Annotations[consts.ZenohControlPlaneListenerAnnotation]; got != wantAddress {
 		t.Fatalf("expected identity listener %q, got %q", wantAddress, got)
+	}
+}
+
+func TestReconcileReloadsBridgeConfiguration(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	scheme := runtime.NewScheme()
+	for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, appsv1.AddToScheme, liqov1beta1.AddToScheme} {
+		if err := add(scheme); err != nil {
+			t.Fatal(err)
+		}
+	}
+	access := &liqov1beta1.RemoteAPIAccess{ObjectMeta: metav1.ObjectMeta{Name: "remote-a", Namespace: "liqo"},
+		Spec: liqov1beta1.RemoteAPIAccessSpec{RemoteClusterID: "remote-a"}}
+	config := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "zenoh-config", Namespace: "liqo"},
+		Data: map[string][]byte{"config.json5": []byte("{}"), "tls.crt": []byte("old-certificate")}}
+	service := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: kubernetesServiceName, Namespace: kubernetesServiceNS},
+		Spec: corev1.ServiceSpec{ClusterIP: "10.43.0.1"}}
+	cl := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&liqov1beta1.RemoteAPIAccess{}).
+		WithObjects(access, config, service).Build()
+	r := &ZenohRemoteAPIAccessReconciler{Client: cl, Scheme: scheme, LiqoNamespace: "liqo", LocalClusterID: "local-a",
+		BridgeImage: "example/zbt:test", ConfigSecretName: config.Name, ConfigSecretKey: "config.json5"}
+	request := ctrl.Request{NamespacedName: types.NamespacedName{Name: access.Name, Namespace: access.Namespace}}
+	checksums := func() map[string]string {
+		t.Helper()
+		result := map[string]string{}
+		for _, name := range []string{backendName, listenerNamePrefix + "remote-a"} {
+			var deployment appsv1.Deployment
+			if err := cl.Get(ctx, types.NamespacedName{Namespace: "liqo", Name: name}, &deployment); err != nil {
+				t.Fatal(err)
+			}
+			result[name] = deployment.Spec.Template.Annotations["liqo.io/zenoh-config-checksum"]
+		}
+		return result
+	}
+	if _, err := r.Reconcile(ctx, request); err != nil {
+		t.Fatal(err)
+	}
+	before := checksums()
+	config.Data["tls.crt"] = []byte("new-certificate")
+	if err := cl.Update(ctx, config); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Reconcile(ctx, request); err != nil {
+		t.Fatal(err)
+	}
+	for name, after := range checksums() {
+		if before[name] == "" || after == before[name] {
+			t.Errorf("%s Pod configuration did not change after certificate rotation", name)
+		}
 	}
 }

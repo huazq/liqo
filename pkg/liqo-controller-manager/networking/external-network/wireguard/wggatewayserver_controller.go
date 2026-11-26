@@ -37,6 +37,7 @@ import (
 
 	networkingv1beta1 "github.com/liqotech/liqo/apis/networking/v1beta1"
 	"github.com/liqotech/liqo/pkg/consts"
+	zenohconfig "github.com/liqotech/liqo/pkg/controlplane/zenoh"
 	"github.com/liqotech/liqo/pkg/gateway"
 	"github.com/liqotech/liqo/pkg/gateway/forge"
 	enutils "github.com/liqotech/liqo/pkg/liqo-controller-manager/networking/external-network/utils"
@@ -240,6 +241,7 @@ func (r *WgGatewayServerReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&corev1.Secret{},
 			handler.EnqueueRequestsFromMapFunc(wireGuardSecretEnquerer),
 			builder.WithPredicates(filterWireGuardSecretsPredicate())).
+		Watches(&corev1.Secret{}, handler.EnqueueRequestsFromMapFunc(zenohConfigSecretEnqueuer(r.Client, gateway.ModeServer))).
 		Complete(r)
 }
 
@@ -251,7 +253,10 @@ func (r *WgGatewayServerReconciler) ensureDeployment(ctx context.Context, wgServ
 	}}
 
 	op, err := resource.CreateOrUpdate(ctx, r.Client, &dep, func() error {
-		return r.mutateFnWgServerDeployment(&dep, wgServer)
+		if err := r.mutateFnWgServerDeployment(&dep, wgServer); err != nil {
+			return err
+		}
+		return zenohconfig.SetConfigChecksum(ctx, r.Client, dep.Namespace, &dep.Spec.Template)
 	})
 	if err != nil {
 		klog.Errorf("error while creating/updating deployment %q (operation: %s): %v", depNsName, op, err)
@@ -287,7 +292,7 @@ func (r *WgGatewayServerReconciler) mutateFnWgServerDeployment(deployment *appsv
 	mapsutil.SmartMergeAnnotations(deployment, wgServer.Spec.Deployment.Metadata.GetAnnotations())
 
 	// Forge spec
-	deployment.Spec = wgServer.Spec.Deployment.Spec
+	deployment.Spec = *wgServer.Spec.Deployment.Spec.DeepCopy()
 
 	if wgServer.Status.SecretRef != nil {
 		for i := range deployment.Spec.Template.Spec.Volumes {

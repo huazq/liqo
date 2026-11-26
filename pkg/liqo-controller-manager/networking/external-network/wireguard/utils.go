@@ -29,10 +29,12 @@ import (
 	"k8s.io/klog/v2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
 	networkingv1beta1 "github.com/liqotech/liqo/apis/networking/v1beta1"
 	"github.com/liqotech/liqo/pkg/consts"
+	zenohconfig "github.com/liqotech/liqo/pkg/controlplane/zenoh"
 	"github.com/liqotech/liqo/pkg/gateway"
 	"github.com/liqotech/liqo/pkg/gateway/forge"
 	"github.com/liqotech/liqo/pkg/gateway/tunnel/wireguard"
@@ -66,6 +68,43 @@ func wireGuardSecretEnquerer(_ context.Context, obj client.Object) []ctrl.Reques
 				Name:      forge.GatewayResourceName(secret.Name),
 			},
 		},
+	}
+}
+
+func zenohConfigSecretEnqueuer(cl client.Client, mode gateway.Mode) handler.MapFunc {
+	return func(ctx context.Context, object client.Object) []ctrl.Request {
+		if !zenohconfig.IsManagedConfigSecret(object) {
+			return nil
+		}
+		var requests []ctrl.Request
+		appendGateway := func(gateway client.Object, template *corev1.PodTemplateSpec) {
+			for _, volume := range template.Spec.Volumes {
+				if volume.Secret != nil && volume.Secret.SecretName == object.GetName() {
+					requests = append(requests, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(gateway)})
+					break
+				}
+			}
+		}
+		if mode == gateway.ModeClient {
+			var gateways networkingv1beta1.WgGatewayClientList
+			if err := cl.List(ctx, &gateways, client.InNamespace(object.GetNamespace())); err != nil {
+				klog.ErrorS(err, "Unable to find gateways using a Zenoh configuration Secret", "namespace", object.GetNamespace())
+				return nil
+			}
+			for i := range gateways.Items {
+				appendGateway(&gateways.Items[i], &gateways.Items[i].Spec.Deployment.Spec.Template)
+			}
+		} else {
+			var gateways networkingv1beta1.WgGatewayServerList
+			if err := cl.List(ctx, &gateways, client.InNamespace(object.GetNamespace())); err != nil {
+				klog.ErrorS(err, "Unable to find gateways using a Zenoh configuration Secret", "namespace", object.GetNamespace())
+				return nil
+			}
+			for i := range gateways.Items {
+				appendGateway(&gateways.Items[i], &gateways.Items[i].Spec.Deployment.Spec.Template)
+			}
+		}
+		return requests
 	}
 }
 

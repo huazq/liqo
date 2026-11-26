@@ -1,0 +1,6 @@
+apiVersion: v2
+name: liqo-udp-adapter
+version: 0.1.0
+appVersion: zenoh-7f326d88
+description: Single-pair WireGuard UDP over Zenoh gateway template addon
+type: application

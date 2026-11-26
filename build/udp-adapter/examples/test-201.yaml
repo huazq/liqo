@@ -1,0 +1,32 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: liqo-udp-adapter-test
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: udp-client
+  namespace: liqo-udp-adapter-test
+  labels:
+    app: udp-adapter-test
+spec:
+  nodeName: k3snode1
+  automountServiceAccountToken: false
+  containers:
+  - name: echo
+    image: docker.io/liqo-zenoh-bundle/udp-adapter:udp-7f326d88-r1
+    imagePullPolicy: IfNotPresent
+    command: ["/udp-echo"]
+    args: ["--listen=:9999"]
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 65532
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop: ["ALL"]
+    resources:
+      requests:
+        cpu: 10m
+        memory: 16Mi

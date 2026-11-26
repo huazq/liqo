@@ -37,6 +37,7 @@ import (
 
 	networkingv1beta1 "github.com/liqotech/liqo/apis/networking/v1beta1"
 	"github.com/liqotech/liqo/pkg/consts"
+	zenohconfig "github.com/liqotech/liqo/pkg/controlplane/zenoh"
 	"github.com/liqotech/liqo/pkg/gateway"
 	"github.com/liqotech/liqo/pkg/gateway/forge"
 	enutils "github.com/liqotech/liqo/pkg/liqo-controller-manager/networking/external-network/utils"
@@ -222,6 +223,7 @@ func (r *WgGatewayClientReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&corev1.Secret{},
 			handler.EnqueueRequestsFromMapFunc(wireGuardSecretEnquerer),
 			builder.WithPredicates(filterWireGuardSecretsPredicate())).
+		Watches(&corev1.Secret{}, handler.EnqueueRequestsFromMapFunc(zenohConfigSecretEnqueuer(r.Client, gateway.ModeClient))).
 		Complete(r)
 }
 
@@ -233,7 +235,10 @@ func (r *WgGatewayClientReconciler) ensureDeployment(ctx context.Context, wgClie
 	}}
 
 	op, err := resource.CreateOrUpdate(ctx, r.Client, &dep, func() error {
-		return r.mutateFnWgClientDeployment(&dep, wgClient)
+		if err := r.mutateFnWgClientDeployment(&dep, wgClient); err != nil {
+			return err
+		}
+		return zenohconfig.SetConfigChecksum(ctx, r.Client, dep.Namespace, &dep.Spec.Template)
 	})
 	if err != nil {
 		klog.Errorf("error while creating/updating deployment %q (operation: %s): %v", depNsName, op, err)
@@ -250,7 +255,7 @@ func (r *WgGatewayClientReconciler) mutateFnWgClientDeployment(deployment *appsv
 	mapsutil.SmartMergeAnnotations(deployment, wgClient.Spec.Deployment.Metadata.GetAnnotations())
 
 	// Forge spec
-	deployment.Spec = wgClient.Spec.Deployment.Spec
+	deployment.Spec = *wgClient.Spec.Deployment.Spec.DeepCopy()
 
 	if wgClient.Status.SecretRef != nil {
 		// When no secret reference is provided, we will need to replace the secret name in the deployment manifest with the auto-generated one.

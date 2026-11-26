@@ -22,11 +22,14 @@ import (
 	"net"
 	"os"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 func main() {
 	address := flag.String("address", "", "UDP destination")
 	payload := flag.String("payload", "liqo-zenoh-wireguard-spike", "payload to send")
+	allowFragmentation := flag.Bool("allow-fragmentation", false, "allow IPv4 fragmentation on Linux for payloads above path MTU")
 	timeout := flag.Duration("timeout", 5*time.Second, "reply timeout")
 	flag.Parse()
 	if *address == "" {
@@ -40,6 +43,21 @@ func main() {
 		os.Exit(1)
 	}
 	defer conn.Close()
+	if *allowFragmentation {
+		raw, err := conn.(*net.UDPConn).SyscallConn()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		var optionErr error
+		err = raw.Control(func(fd uintptr) {
+			optionErr = unix.SetsockoptInt(int(fd), unix.IPPROTO_IP, unix.IP_MTU_DISCOVER, unix.IP_PMTUDISC_DONT)
+		})
+		if err != nil || optionErr != nil {
+			fmt.Fprintf(os.Stderr, "allow fragmentation: control=%v option=%v\n", err, optionErr)
+			os.Exit(1)
+		}
+	}
 	started := time.Now()
 	if _, err := conn.Write([]byte(*payload)); err != nil {
 		fmt.Fprintln(os.Stderr, err)

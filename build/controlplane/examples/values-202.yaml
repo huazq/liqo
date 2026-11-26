@@ -1,0 +1,8 @@
+apiServer:
+  address: 192.168.2.202
+ipam:
+  podCIDRs:
+  - 10.44.0.0/16
+  serviceCIDR: 10.45.0.0/16
+  reservedSubnets:
+  - 192.168.2.0/24

@@ -60,4 +60,11 @@ const (
 	// ZenohControlPlaneRequiredAnnotation prevents a remote client from falling
 	// back to a direct API-server connection before its ZBT listener is ready.
 	ZenohControlPlaneRequiredAnnotation = "liqo.io/zenoh-controlplane-required"
+	// ZenohConfigSourceAnnotation authorizes a tenant namespace or identifies a
+	// managed Secret copy by its source namespace/name.
+	ZenohConfigSourceAnnotation = "liqo.io/zenoh-config-source"
+	// ZenohConfigChecksumAnnotation restarts bridge Pods when their configuration changes.
+	ZenohConfigChecksumAnnotation = "liqo.io/zenoh-config-checksum"
+	// ZenohConfigManagedLabel marks configuration Secrets maintained by Liqo.
+	ZenohConfigManagedLabel = "liqo.io/zenoh-config-managed"
 )

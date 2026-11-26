@@ -182,6 +182,12 @@ func run(cmd *cobra.Command, _ []string) error {
 		if err := zenohReconciler.SetupWithManager(mgr); err != nil {
 			return fmt.Errorf("unable to setup Zenoh remote API access reconciler: %w", err)
 		}
+		configReconciler := &controlplanecontroller.ZenohConfigSecretReconciler{
+			Client: mgr.GetClient(), LiqoNamespace: opts.LiqoNamespace, ConfigSecretName: opts.ZenohConfigSecretName,
+		}
+		if err := configReconciler.SetupWithManager(mgr); err != nil {
+			return fmt.Errorf("unable to setup Zenoh configuration Secret reconciler: %w", err)
+		}
 	}
 
 	// Setup operators for each module:

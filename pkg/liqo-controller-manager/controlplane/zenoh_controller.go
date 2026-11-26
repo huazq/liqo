@@ -37,6 +37,7 @@ import (
 
 	liqov1beta1 "github.com/liqotech/liqo/apis/core/v1beta1"
 	"github.com/liqotech/liqo/pkg/consts"
+	zenohconfig "github.com/liqotech/liqo/pkg/controlplane/zenoh"
 )
 
 const (
@@ -81,12 +82,17 @@ func (r *ZenohRemoteAPIAccessReconciler) Reconcile(ctx context.Context, req ctrl
 		return ctrl.Result{}, fmt.Errorf("Zenoh configuration Secret key must be a file name, got %q", r.ConfigSecretKey)
 	}
 
-	backendReady, err := r.ensureBackend(ctx)
+	var config corev1.Secret
+	if err := r.Get(ctx, types.NamespacedName{Namespace: r.LiqoNamespace, Name: r.ConfigSecretName}, &config); err != nil {
+		return ctrl.Result{}, fmt.Errorf("reading Zenoh configuration Secret: %w", err)
+	}
+	checksum := zenohconfig.ConfigChecksum(config.Data)
+	backendReady, err := r.ensureBackend(ctx, checksum)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
 	listenerName := listenerNamePrefix + string(access.Spec.RemoteClusterID)
-	listenerNodePort, listenerReady, err := r.ensureListener(ctx, &access, listenerName)
+	listenerNodePort, listenerReady, err := r.ensureListener(ctx, &access, listenerName, checksum)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -121,7 +127,8 @@ func (r *ZenohRemoteAPIAccessReconciler) SetupWithManager(mgr ctrl.Manager) erro
 
 func (r *ZenohRemoteAPIAccessReconciler) remoteAccessForSecret(ctx context.Context, object client.Object) []reconcile.Request {
 	remoteClusterID := object.GetLabels()[consts.RemoteClusterID]
-	if remoteClusterID == "" {
+	configChanged := object.GetNamespace() == r.LiqoNamespace && object.GetName() == r.ConfigSecretName
+	if remoteClusterID == "" && !configChanged {
 		return nil
 	}
 	var accesses liqov1beta1.RemoteAPIAccessList
@@ -130,14 +137,14 @@ func (r *ZenohRemoteAPIAccessReconciler) remoteAccessForSecret(ctx context.Conte
 	}
 	requests := make([]reconcile.Request, 0, 1)
 	for i := range accesses.Items {
-		if accesses.Items[i].Spec.RemoteClusterID == liqov1beta1.ClusterID(remoteClusterID) {
+		if configChanged || accesses.Items[i].Spec.RemoteClusterID == liqov1beta1.ClusterID(remoteClusterID) {
 			requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&accesses.Items[i])})
 		}
 	}
 	return requests
 }
 
-func (r *ZenohRemoteAPIAccessReconciler) ensureBackend(ctx context.Context) (bool, error) {
+func (r *ZenohRemoteAPIAccessReconciler) ensureBackend(ctx context.Context, checksum string) (bool, error) {
 	var kubernetesService corev1.Service
 	if err := r.Get(ctx, types.NamespacedName{Namespace: kubernetesServiceNS, Name: kubernetesServiceName}, &kubernetesService); err != nil {
 		return false, fmt.Errorf("getting local Kubernetes API Service: %w", err)
@@ -147,6 +154,7 @@ func (r *ZenohRemoteAPIAccessReconciler) ensureBackend(ctx context.Context) (boo
 		return false, fmt.Errorf("local Kubernetes API Service has invalid ClusterIP %q: %w", clusterIP, err)
 	}
 	desired := r.bridgeDeployment(backendName, []string{"--backend", fmt.Sprintf("%s/%s:443", r.LocalClusterID, clusterIP)})
+	desired.Spec.Template.Annotations = map[string]string{consts.ZenohConfigChecksumAnnotation: checksum}
 	deployment := &appsv1.Deployment{ObjectMeta: desired.ObjectMeta}
 	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, deployment, func() error {
 		deployment.Labels = desired.Labels
@@ -159,8 +167,9 @@ func (r *ZenohRemoteAPIAccessReconciler) ensureBackend(ctx context.Context) (boo
 	return deployment.Status.AvailableReplicas > 0, nil
 }
 
-func (r *ZenohRemoteAPIAccessReconciler) ensureListener(ctx context.Context, access *liqov1beta1.RemoteAPIAccess, name string) (int32, bool, error) {
+func (r *ZenohRemoteAPIAccessReconciler) ensureListener(ctx context.Context, access *liqov1beta1.RemoteAPIAccess, name, checksum string) (int32, bool, error) {
 	desired := r.bridgeDeployment(name, []string{"--listen", fmt.Sprintf("%s/0.0.0.0:%d,proto=raw", access.Spec.RemoteClusterID, bridgePort)})
+	desired.Spec.Template.Annotations = map[string]string{consts.ZenohConfigChecksumAnnotation: checksum}
 	deployment := &appsv1.Deployment{ObjectMeta: desired.ObjectMeta}
 	if _, err := controllerutil.CreateOrUpdate(ctx, r.Client, deployment, func() error {
 		deployment.Labels = desired.Labels
