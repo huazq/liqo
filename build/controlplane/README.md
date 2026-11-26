@@ -22,3 +22,16 @@ python3 build/controlplane/package.py --output /path/to/new-output \
 修改部署说明后，发布时也须同步安装包 README、Chart README 和校验文件。
 
 本次手册的独立审查与静态检查记录见 [`REVIEW.md`](REVIEW.md)。
+
+源 Chart 的 Fabric ping 参数已修复：ping 配置由 WireGuard Gateway Client/Server 的
+`gateway` 容器接收。打包时直接复制源 Chart，无需再改写 Fabric 模板。
+开发验证：
+
+```bash
+helm lint ./deployments/liqo --with-subcharts --set tag=local-check
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s test/helm -p 'test_*.py' -v
+```
+
+完整手册覆盖构建、镜像导入、Zenoh 凭据、双向 RAA、peering、四方向真实 API 验收、
+资源卸载与流式操作、可选 UDP adapter、证书维护和卸载。router 网络和兼容 bridge
+镜像须由环境提供；安装包不包含它们的构建/部署流程。

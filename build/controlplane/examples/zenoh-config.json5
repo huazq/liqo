@@ -10,9 +10,9 @@
     link: {
       tls: {
         enable_mtls: true,
-        root_ca_certificate: "/etc/zenoh/ca.pem",
-        connect_certificate: "/etc/zenoh/cert.pem",
-        connect_private_key: "/etc/zenoh/key.pem",
+        root_ca_certificate: "/etc/zenoh/ca.crt",
+        connect_certificate: "/etc/zenoh/tls.crt",
+        connect_private_key: "/etc/zenoh/tls.key",
         verify_name_on_connect: true,
       },
     },

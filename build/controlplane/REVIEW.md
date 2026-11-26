@@ -31,3 +31,15 @@
 - 第 8.2 节的协议探针使用 Go 1.25.5 在仓库内编译成功；本次未运行该探针对远端集群发请求。
 - 对照 controller/Secret 代码核对 Ready、本地 listener 方向和 direct 回退边界；修订后独立复核通过。
 - 发布说明同步至解压包 README 和打包 Chart README，重新生成安装归档与校验文件；发布过程检查 Chart 中 README 以外文件内容未变、镜像归档未变。
+
+## 2026-11-26：源 Chart 修复与完整流程复核
+
+先将已有源码、安装工具和说明提交为基线 `22095b81`，再修改 Fabric/Gateway 模板、删除打包时的参数过滤，并重写完整流程。
+
+- 默认值和自定义 ping 值回归测试先复现 Fabric values 空值错误，修复后通过；覆盖 direct、zenoh 两种模式以及 Gateway Client/Server。
+- 两种模式的源 Chart 均通过 `helm lint --with-subcharts` 与渲染检查。
+- 从源码运行 Fabric、Gateway 的 `--help`，确认渲染后的 Fabric 参数和 Gateway ping 参数均由正确二进制支持。
+- 完整手册中 33 段 Bash 通过 `bash -n`；生成的 RAA/Deployment 示例可解析为 YAML，内嵌只读 Go API 探针可编译，证书 patch 的 Python 语法有效。
+- 两份完整手册正文一致，并通过仓库 Markdown lint；文档站点目录已添加入口。
+- 按 `requesting-code-review` 进行独立只读复审，未发现仍需修正的具体问题。
+- 本轮没有重新部署集群、构建发布全部运行镜像或运行远端探针；静态验证不作为新的集群连通性验收。

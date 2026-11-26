@@ -102,10 +102,6 @@ def main():
     values['controlPlane'].update(transport='zenoh', zenoh={
         'bridgeImage': f'docker.io/liqo-zenoh-bundle/zenoh-bridge-tcp:{tag}',
         'configSecretName': 'zenoh-config', 'configSecretKey': 'config.json5'})
-    # Fabric does not register the Gateway connection-check flags in this revision.
-    fabric_template = chart / 'templates/liqo-fabric-daemonset.yaml'
-    put(fabric_template, ''.join(line for line in fabric_template.read_text().splitlines(True)
-                                if not line.lstrip().startswith('- --ping-')))
     image_refs = []
     records = []
     shutil.copy2(ROOT / 'build/liqo/Dockerfile', work / 'Dockerfile')
