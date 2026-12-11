@@ -4,6 +4,9 @@
 
 ### Changed
 
+- 2026-12-07：控制器生成独立的 Listener/Backend 运行配置，补齐 Zenoh 连接重试默认值并保留用户显式配置；原始源 Secret 保持运维管理。
+- Liqo 到 Listener 的 TCP 拨号增加可取消、总时限 10 秒的有限重试；API 请求与 watch 的恢复仍由上层客户端负责。
+
 - 2026-11-26：修复源 Chart 的 Fabric ping 参数归属，恢复 Gateway Client/Server 对
   `networking.gatewayTemplates.ping` 的配置，移除打包阶段的模板绕过逻辑。
 - 增加源 Chart 默认值、自定义 ping 值和 direct/zenoh 模式的渲染回归测试。

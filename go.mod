@@ -17,6 +17,7 @@ require (
 	github.com/mattn/go-isatty v0.0.20
 	github.com/miekg/dns v1.1.62
 	github.com/mittwald/go-helm-client v0.12.14
+	github.com/ofershap/json5 v0.0.0-20261114112316-e9ef8eaef481
 	github.com/onsi/ginkgo/v2 v2.27.2
 	github.com/onsi/gomega v1.38.2
 	github.com/openshift/api v0.0.0-20210521075222-e273a339932a

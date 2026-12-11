@@ -41,11 +41,12 @@ import (
 )
 
 const (
-	bridgePort            int32 = 8443
-	backendName                 = "liqo-zenoh-api-backend"
-	listenerNamePrefix          = "liqo-zenoh-api-listener-"
-	kubernetesServiceName       = "kubernetes"
-	kubernetesServiceNS         = "default"
+	bridgePort             int32 = 8443
+	backendName                  = "liqo-zenoh-api-backend"
+	listenerNamePrefix           = "liqo-zenoh-api-listener-"
+	bridgeConfigSecretName       = "liqo-zenoh-api-config"
+	kubernetesServiceName        = "kubernetes"
+	kubernetesServiceNS          = "default"
 )
 
 // ZenohRemoteAPIAccessReconciler manages the ZBT listener and backend workloads.
@@ -78,6 +79,9 @@ func (r *ZenohRemoteAPIAccessReconciler) Reconcile(ctx context.Context, req ctrl
 	if r.BridgeImage == "" || r.ConfigSecretName == "" {
 		return ctrl.Result{}, fmt.Errorf("Zenoh bridge image and configuration Secret are required")
 	}
+	if r.ConfigSecretName == bridgeConfigSecretName {
+		return ctrl.Result{}, fmt.Errorf("Zenoh source configuration Secret cannot use the reserved name %q", bridgeConfigSecretName)
+	}
 	if r.ConfigSecretKey == "" || path.Base(r.ConfigSecretKey) != r.ConfigSecretKey {
 		return ctrl.Result{}, fmt.Errorf("Zenoh configuration Secret key must be a file name, got %q", r.ConfigSecretKey)
 	}
@@ -86,7 +90,10 @@ func (r *ZenohRemoteAPIAccessReconciler) Reconcile(ctx context.Context, req ctrl
 	if err := r.Get(ctx, types.NamespacedName{Namespace: r.LiqoNamespace, Name: r.ConfigSecretName}, &config); err != nil {
 		return ctrl.Result{}, fmt.Errorf("reading Zenoh configuration Secret: %w", err)
 	}
-	checksum := zenohconfig.ConfigChecksum(config.Data)
+	checksum, err := r.ensureBridgeConfig(ctx, &config)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
 	backendReady, err := r.ensureBackend(ctx, checksum)
 	if err != nil {
 		return ctrl.Result{}, err
@@ -127,7 +134,8 @@ func (r *ZenohRemoteAPIAccessReconciler) SetupWithManager(mgr ctrl.Manager) erro
 
 func (r *ZenohRemoteAPIAccessReconciler) remoteAccessForSecret(ctx context.Context, object client.Object) []reconcile.Request {
 	remoteClusterID := object.GetLabels()[consts.RemoteClusterID]
-	configChanged := object.GetNamespace() == r.LiqoNamespace && object.GetName() == r.ConfigSecretName
+	configChanged := object.GetNamespace() == r.LiqoNamespace &&
+		(object.GetName() == r.ConfigSecretName || object.GetName() == bridgeConfigSecretName)
 	if remoteClusterID == "" && !configChanged {
 		return nil
 	}
@@ -142,6 +150,25 @@ func (r *ZenohRemoteAPIAccessReconciler) remoteAccessForSecret(ctx context.Conte
 		}
 	}
 	return requests
+}
+
+func (r *ZenohRemoteAPIAccessReconciler) ensureBridgeConfig(ctx context.Context, source *corev1.Secret) (string, error) {
+	data := source.DeepCopy().Data
+	config, err := zenohconfig.BridgeConfigWithRetry(data[r.ConfigSecretKey])
+	if err != nil {
+		return "", fmt.Errorf("preparing Zenoh bridge configuration from Secret %s/%s: %w", source.Namespace, source.Name, err)
+	}
+	data[r.ConfigSecretKey] = config
+	secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: bridgeConfigSecretName, Namespace: r.LiqoNamespace}}
+	if _, err := controllerutil.CreateOrUpdate(ctx, r.Client, secret, func() error {
+		secret.Labels = map[string]string{"app.kubernetes.io/name": bridgeConfigSecretName}
+		secret.Type = corev1.SecretTypeOpaque
+		secret.Data = data
+		return nil
+	}); err != nil {
+		return "", fmt.Errorf("updating Zenoh bridge runtime configuration: %w", err)
+	}
+	return zenohconfig.ConfigChecksum(data), nil
 }
 
 func (r *ZenohRemoteAPIAccessReconciler) ensureBackend(ctx context.Context, checksum string) (bool, error) {
@@ -229,7 +256,7 @@ func (r *ZenohRemoteAPIAccessReconciler) bridgeDeployment(name string, args []st
 				SecurityContext: &corev1.SecurityContext{AllowPrivilegeEscalation: ptr.To(false), ReadOnlyRootFilesystem: ptr.To(true), Capabilities: &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}}},
 				VolumeMounts:    []corev1.VolumeMount{{Name: "zenoh-config", MountPath: "/etc/zenoh", ReadOnly: true}},
 			}},
-			Volumes: []corev1.Volume{{Name: "zenoh-config", VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: r.ConfigSecretName, DefaultMode: ptr.To[int32](0440)}}}},
+			Volumes: []corev1.Volume{{Name: "zenoh-config", VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: bridgeConfigSecretName, DefaultMode: ptr.To[int32](0440)}}}},
 		}}}}
 }
 

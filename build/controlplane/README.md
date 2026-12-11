@@ -10,8 +10,11 @@ python3 build/controlplane/package.py
 
 ```bash
 python3 build/controlplane/package.py --output /path/to/new-output \
-  --arch amd64 --bridge-image liqo-zenoh-bridge-tcp:compat-1.10
+  --arch amd64 --bridge-image liqo-zenoh-bridge-tcp:compat-1.10 \
+  --build-id retry-20261207t095007z
 ```
+
+同一 Git 提交包含未提交修改时，用新的 `--build-id` 区分每次构建。该值会进入镜像标签、Chart 版本和安装包名称，避免 `IfNotPresent` 复用旧镜像；控制面与 UDP adapter 必须传入相同值。省略该参数时保留原有命名。manifest 记录 build ID 和 Go 源文件 SHA256，包含新增但未跟踪的源码。
 
 脚本构建 Liqo 组件、证书初始化镜像和改造版 liqoctl，生成控制面 Helm Chart 并进行镜像完整性检查，导出独立 installer 和 images 归档以及校验文件。镜像保留原生 Liqo 数据面依赖；Zenoh 数据面实验不在本次范围。构建过程中不推送仓库、不访问或修改 Kubernetes 集群。
 

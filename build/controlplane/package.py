@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tarfile
@@ -72,11 +73,16 @@ def main():
     parser.add_argument('--arch', choices=['amd64', 'arm64'], default='amd64')
     parser.add_argument('--bridge-image', default='liqo-zenoh-bridge-tcp:compat-1.10')
     parser.add_argument('--go-toolchain', default='go1.25.5')
+    parser.add_argument('--build-id', default='',
+                        help='Optional unique suffix for rebuilding uncommitted source without reusing image tags')
     args = parser.parse_args()
+    if args.build_id and not re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?', args.build_id):
+        parser.error('--build-id must contain 1-48 lowercase letters, digits, or hyphens and start and end with a letter or digit')
     sha = capture('git', 'rev-parse', 'HEAD')
     short = sha[:8]
-    tag = f'zenoh-{short}'
-    name = f'liqo-zenoh-controlplane-{short}-linux-{args.arch}'
+    revision = f'{short}-{args.build_id}' if args.build_id else short
+    tag = f'zenoh-{revision}'
+    name = f'liqo-zenoh-controlplane-{revision}-linux-{args.arch}'
     out = args.output.resolve()
     bundle = out / name
     if bundle.exists():
@@ -94,7 +100,7 @@ def main():
     shutil.copytree(ROOT / 'deployments/liqo', chart)
     values = yaml.safe_load((chart / 'values.yaml').read_text())
     chart_meta = yaml.safe_load((chart / 'Chart.yaml').read_text())
-    chart_meta.update(name='liqo-zenoh-controlplane', version=f'0.1.0-zenoh.{short}',
+    chart_meta.update(name='liqo-zenoh-controlplane', version=f'0.1.0-zenoh.{revision}',
                       appVersion=tag, description='Liqo with Zenoh control-plane API transport; native Liqo networking')
     put(chart / 'Chart.yaml', yaml.safe_dump(chart_meta, sort_keys=False))
     values.update(tag=tag, nameOverride='liqo', pullPolicy='IfNotPresent')
@@ -158,6 +164,12 @@ def main():
         record.update(imageID=info['Id'], repoDigests=info['RepoDigests'],
                       platform=f"{info['Os']}/{info['Architecture']}", sizeBytes=info['Size'])
     metadata = {'createdUTC': datetime.now(timezone.utc).isoformat(), 'sourceCommit': sha,
+                'buildID': args.build_id,
+                'sourceFilesSHA256': {
+                    str(p.relative_to(ROOT)): digest(p)
+                    for folder in ['cmd', 'pkg', 'internal', 'apis']
+                    for p in sorted((ROOT / folder).rglob('*.go'))
+                },
                 'trackedChanges': capture('git', 'diff', 'HEAD', '--stat'), 'goVersion': go_version,
                 'helmVersion': capture('helm', 'version', '--short'), 'platform': f'linux/{args.arch}',
                 'scope': 'Zenoh control plane with native Liqo networking; external Zenoh router',

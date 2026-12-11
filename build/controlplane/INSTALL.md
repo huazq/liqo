@@ -232,7 +232,16 @@ done
 ```json5
 {
   mode: "client",
-  connect: { endpoints: ["tls/192.168.2.201:7447"] },
+  connect: {
+    endpoints: ["tls/192.168.2.201:7447"],
+    timeout_ms: -1,
+    exit_on_failure: false,
+    retry: {
+      period_init_ms: 1000,
+      period_max_ms: 4000,
+      period_increase_factor: 2.0,
+    },
+  },
   scouting: { multicast: { enabled: false } },
   transport: {
     link: {
@@ -257,7 +266,11 @@ tls/<node>/tls.crt
 tls/<node>/tls.key
 ```
 
-Secret 将挂载到 `/etc/zenoh/`。旧环境若使用 `ca.pem/cert.pem/key.pem`，保持原文件键及 JSON5 引用一致即可，控制器没有强制 `.crt` 文件名；UDP adapter 的 prepare 另有键名要求，见第 12 节。
+控制器从源 Secret 生成 `liqo/liqo-zenoh-api-config` 运行 Secret，复制配置和 TLS 文件，由 Listener/Backend 挂载到 `/etc/zenoh/`。源 Secret 不会被改写；`liqo-zenoh-api-config` 是控制器保留名称，不能用作源 Secret。旧环境若使用 `ca.pem/cert.pem/key.pem`，保持原文件键及 JSON5 引用一致即可，控制器没有强制 `.crt` 文件名；UDP adapter 的 prepare 另有键名要求，见第 12 节。
+
+Listener/Backend 通过 `--zenoh-config /etc/zenoh/config.json5` 读取重试参数，bridge 没有独立的 `--retry` 命令行选项。控制器仅补齐未提供或为 `null` 的 `connect.timeout_ms=-1`、`exit_on_failure=false` 和 `retry` 的 1000/4000/2 默认值；显式设置的值及 endpoint 内的参数仍保留。运行配置发生变化时，配置摘要会触发两个 Deployment 滚动更新。解析失败时保留上次有效运行配置；默认重试用于 bridge 到 Router 的建连，不能保证活动 API 流无中断。
+
+Liqo 到 Listener 的 `rest.Config.Dial` 还提供有限的 TCP 建连重试：每次拨号最长 3 秒，总预算 10 秒；退避从 250 毫秒开始翻倍，最大 2 秒，并遵守调用方更短的 deadline 和取消。只重试连接拒绝、超时、临时 DNS 错误等网络故障，连接一旦建立就交给原 API 传输处理。原远端 API 的 Host、TLS 校验及凭据保留，不会切回远端直连，也不会在此层重放写请求或恢复 exec 会话。VK/CRD Replicator 的 informer 负责 list/watch 重建，工作队列继续负责资源同步失败后的退避重试。Listener 已接受 TCP 但后面的 Router/Backend/API 卡住时，拨号重试不生效，需要 API 请求超时、Zenoh 重连和端到端健康检查配合。
 
 只对尚无源 Secret 的集群执行：
 

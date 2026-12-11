@@ -19,10 +19,13 @@ import (
 	"flag"
 	"log"
 	"net"
+
+	"golang.org/x/sys/unix"
 )
 
 func main() {
 	listenAddress := flag.String("listen", ":51843", "UDP address to echo")
+	allowFragmentation := flag.Bool("allow-fragmentation", false, "allow IPv4 fragmentation on Linux for replies above path MTU")
 	flag.Parse()
 
 	conn, err := net.ListenPacket("udp", *listenAddress)
@@ -30,6 +33,20 @@ func main() {
 		log.Fatal(err)
 	}
 	defer conn.Close()
+	if *allowFragmentation {
+		raw, err := conn.(*net.UDPConn).SyscallConn()
+		if err != nil {
+			log.Fatal(err)
+		}
+		var optionErr error
+		err = raw.Control(func(fd uintptr) {
+			optionErr = unix.SetsockoptInt(int(fd), unix.IPPROTO_IP, unix.IP_MTU_DISCOVER, unix.IP_PMTUDISC_DONT)
+		})
+		if err != nil || optionErr != nil {
+			log.Fatalf("allow fragmentation: control=%v option=%v", err, optionErr)
+		}
+		log.Print("IPv4 fragmentation enabled for UDP replies")
+	}
 
 	buf := make([]byte, 65535)
 	for {

@@ -2,6 +2,13 @@
   mode: "client",
   connect: {
     endpoints: ["tls/ZENOH_ROUTER_HOST:7447"],
+    timeout_ms: -1,
+    exit_on_failure: false,
+    retry: {
+      period_init_ms: 1000,
+      period_max_ms: 4000,
+      period_increase_factor: 2.0,
+    },
   },
   scouting: {
     multicast: { enabled: false },

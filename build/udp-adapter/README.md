@@ -8,6 +8,15 @@
 python3 build/udp-adapter/package.py
 ```
 
+为同一提交的不同构建分配唯一镜像标签，并指定输出目录：
+
+```bash
+python3 build/udp-adapter/package.py --output /path/to/new-output \
+  --build-id retry-20261207t095007z
+```
+
+`--build-id` 与控制面使用相同值，每次发布更换；镜像、Chart、包名及示例中的镜像引用会同步更新。省略该参数时保留原有命名。
+
 构建需要 Docker、Helm 3、Python 3、Go（脚本固定使用 `GOTOOLCHAIN=go1.25.5`）以及本地 `liqo-zenoh-bridge-tcp:compat-1.10` 镜像。源码编译 adapter、udp-echo 和 udp-probe；bridge 使用与已部署控制面相同的兼容镜像，manifest 明确记录预构建来源、镜像 ID 和版本。构建首先运行 adapter 测试，再检查镜像架构、Helm 两种模板及镜像归档完整性。
 
 输出目录为 `dist/udp-adapter/`：独立安装包、两镜像离线包、外部校验文件和解压目录。脚本不会覆盖已有解压目录；重新构建前先移走旧产物。Helm chart 源码位于 `deployments/liqo-udp-adapter/`，仅创建 `WgGatewayClientTemplate` 或 `WgGatewayServerTemplate`；网关实际 Deployment 仍由 Liqo controller 创建。包内不附带管理员 kubeconfig、证书或 CRD。

@@ -16,8 +16,10 @@ package controlplane
 
 import (
 	"context"
+	"reflect"
 	"testing"
 
+	"github.com/ofershap/json5"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -88,6 +90,35 @@ func TestReconcileCreatesAndAnnotatesZenohAccessPath(t *testing.T) {
 	if got := listenerDeployment.Spec.Template.Spec.Containers[0].Args[7]; got != "0.0.0.0:9100" {
 		t.Fatalf("unexpected metrics address %q", got)
 	}
+	for _, deployment := range []*appsv1.Deployment{&backend, &listenerDeployment} {
+		if got := deployment.Spec.Template.Spec.Volumes[0].Secret.SecretName; got != bridgeConfigSecretName {
+			t.Fatalf("%s does not mount the configuration with retry defaults: %q", deployment.Name, got)
+		}
+	}
+	var bridgeConfig, sourceConfig corev1.Secret
+	if err := cl.Get(ctx, types.NamespacedName{Name: bridgeConfigSecretName, Namespace: "liqo"}, &bridgeConfig); err != nil {
+		t.Fatal(err)
+	}
+	var effective struct {
+		Connect struct {
+			Timeout int `json:"timeout_ms"`
+			Retry   struct {
+				Initial int `json:"period_init_ms"`
+			} `json:"retry"`
+		} `json:"connect"`
+	}
+	if err := json5.Unmarshal(bridgeConfig.Data["config.json5"], &effective); err != nil {
+		t.Fatal(err)
+	}
+	if effective.Connect.Timeout != -1 || effective.Connect.Retry.Initial != 1000 {
+		t.Fatalf("bridge did not receive retry defaults: %s", bridgeConfig.Data["config.json5"])
+	}
+	if err := cl.Get(ctx, types.NamespacedName{Name: config.Name, Namespace: "liqo"}, &sourceConfig); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(config.Data, sourceConfig.Data) {
+		t.Fatal("operator-owned source configuration was modified")
+	}
 
 	var secret corev1.Secret
 	if err := cl.Get(ctx, types.NamespacedName{Name: "identity", Namespace: "tenant-a"}, &secret); err != nil {
@@ -146,5 +177,28 @@ func TestReconcileReloadsBridgeConfiguration(t *testing.T) {
 		if before[name] == "" || after == before[name] {
 			t.Errorf("%s Pod configuration did not change after certificate rotation", name)
 		}
+	}
+	var goodConfig corev1.Secret
+	key := types.NamespacedName{Name: bridgeConfigSecretName, Namespace: "liqo"}
+	if err := cl.Get(ctx, key, &goodConfig); err != nil {
+		t.Fatal(err)
+	}
+	if string(goodConfig.Data["tls.crt"]) != "new-certificate" {
+		t.Fatal("runtime configuration did not receive the rotated certificate")
+	}
+	before = checksums()
+	config.Data["config.json5"] = []byte("{invalid")
+	if err := cl.Update(ctx, config); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Reconcile(ctx, request); err == nil {
+		t.Fatal("expected invalid source configuration to fail reconciliation")
+	}
+	var afterInvalid corev1.Secret
+	if err := cl.Get(ctx, key, &afterInvalid); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(goodConfig.Data, afterInvalid.Data) || !reflect.DeepEqual(before, checksums()) {
+		t.Fatal("invalid source configuration replaced a working bridge configuration")
 	}
 }

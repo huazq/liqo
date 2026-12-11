@@ -16,11 +16,13 @@ package zenoh
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"syscall"
 	"testing"
 	"time"
 
@@ -31,6 +33,89 @@ import (
 
 	"github.com/liqotech/liqo/pkg/consts"
 )
+
+func TestListenerDialRetriesBeforeConnectionIsEstablished(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	attempts := 0
+	dial := func(ctx context.Context, network, address string) (net.Conn, error) {
+		attempts++
+		if attempts < 3 {
+			return nil, &net.OpError{Op: "dial", Net: network, Err: syscall.ECONNREFUSED}
+		}
+		return (&net.Dialer{}).DialContext(ctx, network, address)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	conn, err := dialListener(ctx, "tcp", listener.Addr().String(), dial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if attempts != 3 {
+		t.Fatalf("expected recovery on third connection attempt, got %d attempts", attempts)
+	}
+}
+
+func TestListenerDialHonorsCancellationAndRejectsPermanentErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		want error
+	}{
+		{name: "refused", err: &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}, want: context.DeadlineExceeded},
+		{name: "permanent", err: errors.New("permanent dial failure")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			attempts := 0
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+			defer cancel()
+			_, err := dialListener(ctx, "tcp", "listener.liqo.svc:8443", func(context.Context, string, string) (net.Conn, error) {
+				attempts++
+				return nil, tc.err
+			})
+			want := tc.want
+			if want == nil {
+				want = tc.err
+			}
+			if !errors.Is(err, want) || attempts != 1 {
+				t.Fatalf("expected one attempt and %v, got attempts=%d error=%v", want, attempts, err)
+			}
+			if tc.want == context.DeadlineExceeded {
+				var timeout net.Error
+				if !errors.As(err, &timeout) || !timeout.Timeout() {
+					t.Fatalf("dial deadline lost network timeout classification: %v", err)
+				}
+			}
+		})
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := dialListener(ctx, "tcp", "listener:8443", func(context.Context, string, string) (net.Conn, error) {
+		t.Fatal("canceled request must not dial")
+		return nil, nil
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected canceled context, got %v", err)
+	}
+}
+
+func TestListenerDialHasFiniteBudgetWithoutCallerDeadline(t *testing.T) {
+	permanent := errors.New("stop after inspecting deadline")
+	_, err := dialListener(context.Background(), "tcp", "listener:8443", func(ctx context.Context, _, _ string) (net.Conn, error) {
+		deadline, ok := ctx.Deadline()
+		if !ok || time.Until(deadline) > listenerDialTimeout {
+			t.Fatalf("dial has no bounded deadline: %v %v", deadline, ok)
+		}
+		return nil, permanent
+	})
+	if !errors.Is(err, permanent) {
+		t.Fatal(err)
+	}
+}
 
 func TestConfigureDialerPreservesHostAndDialsListener(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
